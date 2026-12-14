@@ -8,7 +8,6 @@ import TypeSortIcon from "./assets/typesorticon.svg?react";
 import XIcon from "./assets/xicon.svg?react";
 
 import "./MinecraftItemBuilder.css";
-import { HueRangePicker } from "./components/HueRangePicker";
 
 // Simple helper type
 export interface Dictionary<T> {
@@ -42,13 +41,6 @@ export interface Slot extends Item {
   isDuplicate?: true;
   originalIndex?: number;
   userSubstituted?: true; // TODO: This really doesn't do much. Use it or delete it
-}
-
-// A Slot with extra data for redstone signal optimization
-export interface OptimizedSlot extends Slot {
-  originalIndex: number;
-  quantity: number;
-  isDuplicate?: true;
 }
 
 // Color of an Item
@@ -91,24 +83,6 @@ export type DraggedSlot =
       multiSelect: true;
       selectedSlots: SelectedSlot[]; // TODO: Get rid of multiSelect and instead simply check whether selectedSlots contains something
     };
-
-// Calculate redstone signal strength for a container
-// Based on: floor(14/inv_size * reduce(items, (item:1)/min(64, stack_limit(item:0)) + _a, 0) + min(1, length(items)))
-// TODO: Make a function that checks if a cell is on the threshold for a signal change
-export function calculateSignalStrength(slots: (Slot | null)[]) {
-  const invSize = 54;
-  const items = slots.filter((item) => item !== null);
-
-  if (items.length === 0) return 0;
-
-  const fillSum = items.reduce((sum, item) => {
-    const stackLimit = Math.min(64, item.stack_size || 64);
-    const quantity = item.quantity || 1;
-    return sum + quantity / stackLimit;
-  }, 0);
-
-  return Math.floor((14 / invSize) * fillSum + Math.min(1, items.length));
-}
 
 // Normalize an ID by replacing compound tokens with single units
 function normalizeId(id: string, compounds: string[]) {
@@ -244,241 +218,12 @@ export function getRarityOrder(rarity: string | null | undefined) {
   return rarityOrder[rarity] ?? 0;
 }
 
-// Optimize container to ensure adding one more item increments signal strength
-export function optimizeForRedstone(
-  slots: (Slot | null)[]
-): (OptimizedSlot | null)[] {
-  if (slots.every((x) => x == null)) return slots;
 
-  // Always use the simpler logic: items are adjusted if they have quantity > 1 OR multiple instances exist
-  const optimizedSlots: (OptimizedSlot | null)[] = slots.map((item, idx) =>
-    item
-      ? {
-          ...item,
-          quantity: item.quantity || 1,
-          originalIndex: item.originalIndex ?? idx,
-        }
-      : null
-  );
-  let currentSignal = calculateSignalStrength(optimizedSlots);
-
-  // Count occurrences of each item ID
-  function itemCounts() {
-    return optimizedSlots
-      .filter((item) => item != null)
-      .reduce<Dictionary<number>>((acc, item) => {
-        acc[item.id] = (acc[item.id] ?? 0) + 1;
-        return acc;
-      }, {});
-  }
-
-  // Mark items that are already adjusted (have quantity > 1 OR multiple instances)
-  // These are items we want to preserve from substitution
-  // TODO: This is used several times. Turn it into a function
-  for (const item of optimizedSlots.filter((item) => item != null)) {
-    const hasQuantity = item.quantity > 1;
-    const hasMultipleInstances = (itemCounts()[item.id] ?? 0) > 1;
-    item.forceAdjusted = hasQuantity || hasMultipleInstances;
-  }
-
-  // Check if we have any items with quantity adjustments (not just duplicates)
-  const hasQuantityAdjustments = optimizedSlots.some(
-    (item) => (item?.quantity ?? 0) > 1
-  );
-
-  // If we don't have quantity adjustments, mark ALL items as candidates
-  // TODO: This overwrites the work of the previous loop. Put both in an if/else. Don't do it twice.
-  if (!hasQuantityAdjustments) {
-    // Mark ALL items as candidates for adjustment
-    for (const item of optimizedSlots.filter((item) => item != null)) {
-      item.forceAdjusted = true;
-    }
-  }
-
-  // If we have user substitutions, only use items with forceAdjusted (preserves user choices)
-  // Find items that should be adjusted
-  const forcedItems = optimizedSlots
-    .filter((item) => item != null) // Split off so it is recognized as a type predicate
-    .filter((item) => item.forceAdjusted);
-
-  // TODO: Use filter() instead and check the length (we'll need the filtered array anyway)
-  const hasUnstackable = forcedItems.some((item) => item.stack_size === 1);
-  const hasSixteen = forcedItems.some((item) => item.stack_size === 16);
-  const hasSixtyFour = forcedItems.some((item) => item.stack_size === 64);
-
-  // TODO: It works, but it's ugly
-  let AreUnstackablesAtThreshold = false;
-  let Are16StackablesAtThreshold = false;
-  let Are64StackablesAtThreshold = false;
-
-  // Strategy 1: Duplicate unstackables if available (only if no quantity adjustments exist)
-  if (hasUnstackable && !hasQuantityAdjustments) {
-    // Find the most common unstackable to duplicate (prefer lower rarity)
-    const unstackables = forcedItems.filter((item) => item.stack_size === 1);
-    const targetUnstackable = unstackables.reduce(
-      (acc, item) =>
-        getRarityOrder(item?.rarity) < getRarityOrder(acc?.rarity) ? item : acc,
-      unstackables[0]
-    );
-
-    if (targetUnstackable) {
-      // Fill empty slots with this unstackable until signal increments
-      for (const [i, _] of optimizedSlots
-        .entries()
-        .drop(1)
-        .filter(([_, item]) => item == null)) {
-        optimizedSlots[i] = {
-          ...targetUnstackable,
-          quantity: 1,
-          originalIndex: -1,
-          isDuplicate: true,
-          forceAdjusted: true,
-        };
-        const newSignal = calculateSignalStrength(optimizedSlots);
-        if (newSignal > currentSignal) {
-          // Remove this last one so we're at the threshold
-          optimizedSlots[i] = null;
-          AreUnstackablesAtThreshold = true;
-          break;
-        }
-      }
-    }
-  }
-
-  // Strategy 2: Increment 16-stackables from the END
-  // TODO: Strategy 2 and 3 (and maybe even 1) are very similar and could be unified into one function
-  if (hasSixteen) {
-    outer: for (const item of optimizedSlots
-      .slice(1)
-      .reverse()
-      .filter((item) => item != null) // Split off so it is recognized as a type predicate
-      .filter(
-        (item) => item.forceAdjusted === true && item.stack_size === 16
-      )) {
-      // Increment until we reach the stack-size or find the threshold
-      while (item.quantity < 16) {
-        item.quantity++;
-        const newSignal = calculateSignalStrength(optimizedSlots);
-        if (newSignal > currentSignal) {
-          // We found the signal threshold, so we undo the last quantity increment then bail
-          item.quantity--;
-          Are16StackablesAtThreshold = true;
-          break outer;
-        }
-      }
-    }
-  }
-
-  // Strategy 3: Increment 64-stackables from the END
-  if (hasSixtyFour) {
-    outer: for (const item of optimizedSlots
-      .slice(1)
-      .reverse()
-      .filter((item) => item != null) // Split off so it is recognized as a type predicate
-      .filter((item) => item.forceAdjusted && item.stack_size === 64)) {
-      // Increment until we reach the stack-size or find the threshold
-      while (item.quantity < 64) {
-        item.quantity++;
-        const newSignal = calculateSignalStrength(optimizedSlots);
-        if (newSignal > currentSignal) {
-          // We found the signal threshold, so we undo the last quantity increment then bail
-          item.quantity--;
-          Are64StackablesAtThreshold = true;
-          break outer;
-        }
-      }
-    }
-  }
-
-  // Strategy 4: Duplicate stackables if needed (only if no quantity adjustments exist)
-  // This runs if all existing stacks are maxed and we still haven't reached threshold
-  if (
-    !hasQuantityAdjustments &&
-    ((!AreUnstackablesAtThreshold && hasUnstackable) ||
-      (!Are16StackablesAtThreshold && hasSixteen) ||
-      (!Are64StackablesAtThreshold && hasSixtyFour))
-  ) {
-    // Check if all items are at their stack limits
-    // TODO: This check is probably redundant. Write tests.
-    let allMaxed = !optimizedSlots.some(
-      (item) => item?.forceAdjusted && item.quantity < item.stack_size
-    );
-
-    // Only duplicate if all existing stacks are maxed
-    if (allMaxed) {
-      // Find an item to duplicate. Prefer larger stack sizes then lower rarity
-      const itemToDuplicate = forcedItems.reduce((acc, item) =>
-        item.stack_size >= acc.stack_size &&
-        getRarityOrder(item.rarity) < getRarityOrder(acc.rarity)
-          ? item
-          : acc
-      );
-
-      // Duplicate items until adding a full stack would increment signal
-      for (let [i, _] of optimizedSlots
-        .entries()
-        .drop(1)
-        .filter(([_, item]) => item == null)) {
-        const newItem: OptimizedSlot = (optimizedSlots[i] = {
-          ...itemToDuplicate,
-          originalIndex: -1,
-          forceAdjusted: true,
-        });
-        const newSignal = calculateSignalStrength(optimizedSlots);
-        if (newSignal > currentSignal) {
-          // Keep this stack but set quantity to 1, then Strategy 5 will fine-tune it
-          // TODO: Why not do Strategy 5 here?
-          newItem.quantity = 1;
-          break;
-        }
-      }
-    }
-  }
-
-  // Strategy 5: Final increment pass on all forced items from the END
-  outer: for (const item of optimizedSlots
-    .filter((item) => item != null)
-    .filter((item) => item.forceAdjusted && item.quantity < item.stack_size)
-    .reverse()) {
-    while (item.quantity < item.stack_size) {
-      item.quantity++;
-      const newSignal = calculateSignalStrength(optimizedSlots);
-      if (newSignal > currentSignal) {
-        item.quantity--;
-        break outer;
-      }
-    }
-  }
-
-  // Recalculate forceAdjusted flags AFTER quantities have been adjusted
-  // An item is adjusted if: (1) quantity > 1, OR (2) multiple instances exist
-  for (const item of optimizedSlots.filter((item) => item != null)) {
-    const hasQuantity = item.quantity > 1;
-    const hasMultipleInstances = (itemCounts()[item.id] ?? 0) > 1;
-    item.forceAdjusted = hasQuantity || hasMultipleInstances;
-  }
-
-  // Organize into adjusted vs unadjusted
-  const withoutNulls = optimizedSlots.filter((item) => item != null);
-  withoutNulls.forEach(
-    (item) => (item.isAdjusted = item.forceAdjusted === true)
-  );
-  const adjusted = withoutNulls.filter((item) => item.forceAdjusted);
-  const unadjusted = withoutNulls.filter((item) => !item.forceAdjusted);
-
-  // Sort adjusted items from smallest stack size then smallest quantities
-  adjusted.sort((a, b) => {
-    if (a.stack_size !== b.stack_size) return a.stack_size - b.stack_size;
-    return a.quantity - b.quantity;
-  });
-
-  // Calculate null padding
-  const nullsNeeded = 53 - unadjusted.length - adjusted.length;
-  return [null, ...unadjusted, ...Array(nullsNeeded).fill(null), ...adjusted];
-}
 
 export default function MinecraftItemBuilder() {
   const [catalogueItems, setCatalogueItems] = useState<Item[]>([]);
+  const [ownedItemIds, setOwnedItemIds] = useState<Set<string> | null>(null);
+  const [importedWorldName, setImportedWorldName] = useState<string | null>(null);
   const [cells, setCells] = useState<Cell[]>(() => {
     const saved = localStorage.getItem("minecraftBuilder_cells");
     if (saved) {
@@ -512,20 +257,15 @@ export default function MinecraftItemBuilder() {
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
   const [showColorPicker, setShowColorPicker] = useState(false);
-  const [hueRange, setHueRange] = useState<[number, number]>([0, 360]);
-  const [satRange, setSatRange] = useState<[number, number]>([0, 100]);
-  const [lumRange, setLumRange] = useState<[number, number]>([0, 100]);
-  const [moveAllMode, setMoveAllMode] = useState(false);
-  const [displayMode, setDisplayMode] = useState(false); // false = normal, true = redstone optimization
-  const [playerStats, setPlayerStats] = useState<PlayerStats>(() => {
+  const [moveAllMode, setMoveAllMode] = useState(false);  const [playerStats, _setPlayerStats] = useState<PlayerStats>(() => {
     const saved = localStorage.getItem("minecraftBuilder_playerStats");
     return saved ? JSON.parse(saved) : null;
   }); // Player statistics from imported JSON
-  const [statsSortMode, setStatsSortMode] = useState(() => {
+  const [statsSortMode, _setStatsSortMode] = useState(() => {
     const saved = localStorage.getItem("minecraftBuilder_statsSortMode");
     return saved ? saved : "none";
   }); // 'none', 'used', 'crafted', 'acquired'
-  const [statsPercentRange, setStatsPercentRange] = useState<
+  const [statsPercentRange, _setStatsPercentRange] = useState<
     [number | null, number]
   >([null, 100]); // Percentage range filter for stats (null = include all, 0-100 = only items with stats)
   const [selectedSlots, setSelectedSlots] = useState<SelectedSlot[]>([]); // Array of {cellId, slotIndex}
@@ -533,29 +273,26 @@ export default function MinecraftItemBuilder() {
     null
   ); // For shift-click range selection
   const [dragOverCell, setDragOverCell] = useState<number | null>(null); // Track which cell is being dragged over
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [groupFilter, setGroupFilter] = useState("");
-  const [materialFilter, setMaterialFilter] = useState("");
-  const [stackSizeFilters, setStackSizeFilters] = useState<Dictionary<boolean>>(
-    {
-      1: false,
-      16: false,
-      64: false,
-    }
-  );
-  const [rarityFilters, setRarityFilters] = useState<Dictionary<boolean>>({
-    common: false,
-    uncommon: false,
-    rare: false,
-    epic: false,
-  });
-  const [showCategorySuggestions, setShowCategorySuggestions] = useState(false);
-  const [showGroupSuggestions, setShowGroupSuggestions] = useState(false);
-  const [showMaterialSuggestions, setShowMaterialSuggestions] = useState(false);
+  const PALWORLD_CATEGORIES = ["Weapon", "Sphere", "Sphere Module", "Armor", "Accessory", "Material", "Consumable", "Ammo", "Ingredient", "Glider", "Schematic"] as const;
+  const [selectedCategories, setSelectedCategories] = useState<Record<string, boolean>>({});
+  const getPalworldCategory = (item: Item): string => {
+    const id = (item.id || "").toLowerCase();
+    const name = (item.name || "").toLowerCase();
+    if (id.includes("schematic") || name.includes("schematic")) return "Schematic";
+    if (id.includes("glider") || name.includes("glider")) return "Glider";
+    if (id.includes("sphere_module") || name.includes("sphere module")) return "Sphere Module";
+    if ((id.includes("sphere") || name.includes("sphere")) && !name.includes("module")) return "Sphere";
+    if (/ammo|arrow|bolt|bullet|shell|rocket|cartridge/.test(name)) return "Ammo";
+    if (/ring|pendant|amulet|talisman|charm|bracelet|accessory/.test(name)) return "Accessory";
+    if (/helmet|armor|coat|shirt|hat|crown|mask|robe/.test(name)) return "Armor";
+    if (/sword|bow|rifle|pistol|gun|spear|axe|pickaxe|club|bat|cleaver|launcher|staff|dagger|hammer/.test(name)) return "Weapon";
+    if (/medicine|potion|elixir|consumable/.test(name)) return "Consumable";
+    if (/berry|meat|egg|milk|honey|flour|wheat|tomato|lettuce|carrot|onion|mushroom|ingredient/.test(name)) return "Ingredient";
+    return "Material";
+  };
   const [catalogueWidth, setCatalogueWidth] = useState(400); // Width in pixels
   const [isDraggingDivider, setIsDraggingDivider] = useState(false);
   const [history, setHistory] = useState<Cell[][]>([]); // Store last 10 cell states for undo
-  const [useRegex, setUseRegex] = useState(false);
   // Load items from JSON file
   useEffect(() => {
     fetch("items.json?v=" + Date.now()) // TODO: Is putting the current date in the URL really necessary?
@@ -695,127 +432,17 @@ export default function MinecraftItemBuilder() {
   }, [cells]);
 
   // Calculate tag suggestions (only include tags that appear on more than 2 items)
-  const tagSuggestions = useMemo(() => {
-    const categoryCounts: Dictionary<number> = {};
-    const groupCounts: Dictionary<number> = {};
-    const materialCounts: Dictionary<number> = {};
-
-    catalogueItems.forEach((item) => {
-      // Category and group are now arrays
-      if (item.category && Array.isArray(item.category)) {
-        item.category.forEach((cat) => {
-          categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
-        });
-      }
-      if (item.group && Array.isArray(item.group)) {
-        item.group.forEach((grp) => {
-          groupCounts[grp] = (groupCounts[grp] || 0) + 1;
-        });
-      }
-      // Material remains a single string
-      if (item.material) {
-        materialCounts[item.material] =
-          (materialCounts[item.material] || 0) + 1;
-      }
-    });
-
-    return {
-      categories: Object.keys(categoryCounts)
-        .filter((cat) => categoryCounts[cat] ?? 0 > 2)
-        .sort(),
-      groups: Object.keys(groupCounts)
-        .filter((grp) => groupCounts[grp] ?? 0 > 2)
-        .sort(),
-      materials: Object.keys(materialCounts)
-        .filter((mat) => materialCounts[mat] ?? 0 > 1)
-        .sort(),
-    };
-  }, [catalogueItems]);
 
   const availableItems = useMemo(() => {
     let filtered = catalogueItems.filter((item) => !usedItemIds.has(item.id));
-
-    // Apply tag filters (exact match, category and group are arrays)
-    if (categoryFilter) {
-      const catLower = categoryFilter.toLowerCase();
-      filtered = filtered.filter(
-        (item) =>
-          item.category &&
-          Array.isArray(item.category) &&
-          item.category.some((cat) => cat.toLowerCase() === catLower)
-      );
+    if (ownedItemIds !== null) {
+      filtered = filtered.filter((item) => ownedItemIds.has(item.id.toLowerCase()));
     }
-
-    if (groupFilter) {
-      const grpLower = groupFilter.toLowerCase();
-      filtered = filtered.filter(
-        (item) =>
-          item.group &&
-          Array.isArray(item.group) &&
-          item.group.some((grp) => grp.toLowerCase() === grpLower)
-      );
-    }
-
-    if (materialFilter) {
-      const matLower = materialFilter.toLowerCase();
-      filtered = filtered.filter(
-        (item) => item.material && item.material.toLowerCase() === matLower
-      );
-    }
-
-    // Apply stack size filter
-    const activeStackSizes = Object.keys(stackSizeFilters)
-      .filter((size) => stackSizeFilters[size])
-      .map(Number);
-    if (activeStackSizes.length > 0) {
-      filtered = filtered.filter(
-        (item) => item.stack_size && activeStackSizes.includes(item.stack_size)
-      );
-    }
-
-    // Apply rarity filter
-    const activeRarities = Object.keys(rarityFilters)
-      .filter((size) => rarityFilters[size])
-      .map(String);
-    if (activeRarities.length > 0) {
-      filtered = filtered.filter(
-        (item) => item.rarity && activeRarities.includes(item.rarity)
-      );
-    }
-
-    // Apply color filter if not at default ranges
-    const isColorFiltered =
-      hueRange[0] !== 0 ||
-      hueRange[1] !== 360 ||
-      satRange[0] !== 0 ||
-      satRange[1] !== 100 ||
-      lumRange[0] !== 0 ||
-      lumRange[1] !== 100;
-
-    if (isColorFiltered) {
-      filtered = filtered.filter((item) => {
-        if (!item.color || !item.color.hsl) return false;
-
-        const [h, s, l] = item.color.hsl;
-
-        // Handle hue wrapping (e.g., 350-10 should include 0)
-        let hueMatch;
-        if (hueRange[0] <= hueRange[1]) {
-          hueMatch = h >= hueRange[0] && h <= hueRange[1];
-        } else {
-          // Wraps around (e.g., 350 to 10)
-          hueMatch = h >= hueRange[0] || h <= hueRange[1];
-        }
-
-        const satMatch = s >= satRange[0] && s <= satRange[1];
-        const lumMatch = l >= lumRange[0] && l <= lumRange[1];
-
-        return hueMatch && satMatch && lumMatch;
-      });
-    }
+    const activeCats = Object.keys(selectedCategories).filter((k) => selectedCategories[k]);
+    if (activeCats.length > 0) filtered = filtered.filter((item) => activeCats.includes(getPalworldCategory(item)));
 
     // Apply search filter with enhanced logic
-    if (searchTerm !== "" && !useRegex) {
+    if (searchTerm !== "") {
       // Split by comma for OR groups
       const orGroups = searchTerm
         .split(",")
@@ -850,19 +477,6 @@ export default function MinecraftItemBuilder() {
             }
           });
         });
-      });
-    }
-    if (searchTerm !== "" && useRegex) {
-      filtered = filtered.filter((item) => {
-        const itemName = item.name.toLowerCase();
-        const itemId = item.id.toLowerCase();
-        let regex;
-        try {
-          regex = new RegExp(`${searchTerm}`);
-          return regex.test(itemName) || regex.test(itemId);
-        } catch {
-          return true;
-        }
       });
     }
     // Apply stats-based sorting and filtering if enabled
@@ -958,17 +572,12 @@ export default function MinecraftItemBuilder() {
     catalogueItems,
     usedItemIds,
     searchTerm,
-    hueRange,
-    satRange,
-    lumRange,
-    categoryFilter,
-    groupFilter,
-    materialFilter,
-    stackSizeFilters,
-    rarityFilters,
+    selectedCategories,
     statsSortMode,
     playerStats,
     statsPercentRange,
+    ownedItemIds,
+    importedWorldName,
   ]);
 
   // Save current state to history (keep last 10)
@@ -1116,181 +725,45 @@ export default function MinecraftItemBuilder() {
     setCells(cells.filter((c) => c.id !== cellId));
   };
 
-  // Export cells to JSON (Litematica material list format)
-  const exportCells = () => {
-    const items: { id: string; count: number; cell: number }[] = [];
-
-    cells.forEach((cell, cellIndex) => {
-      cell.slots.forEach((slot) => {
-        if (slot) {
-          items.push({
-            id: slot.id,
-            count: slot.quantity || 1,
-            cell: cellIndex,
-          });
+  // Extract owned item IDs from imported Palworld JSON or decompressed save data
+  const extractItemIdsFromPayload = (data: unknown, out: Set<string>) => {
+    if (!data) return;
+    if (Array.isArray(data)) {
+      for (const entry of data) extractItemIdsFromPayload(entry, out);
+      return;
+    }
+    if (typeof data === "object") {
+      for (const [key, val] of Object.entries(data as Record<string, unknown>)) {
+        if ((key === "ItemId" || key === "itemId" || key === "StaticId" || key === "staticId") && typeof val === "string") {
+          out.add(val.trim().toLowerCase());
         }
-      });
-    });
-
-    const exportData = {
-      name: "Item Layout",
-      items: items,
-    };
-
-    const dataStr = JSON.stringify(exportData, null, 2);
-    const dataBlob = new Blob([dataStr], { type: "application/json" });
-    const url = URL.createObjectURL(dataBlob);
-
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "item-layout.json";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+        extractItemIdsFromPayload(val, out);
+      }
+    }
   };
 
-  // Import cells from JSON (supports both old array format and new Litematica format)
-  const importCells = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleWorldFileImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const result = e.target?.result;
-        if (typeof result !== "string")
-          throw new Error("FileReader.result is not a string");
-        const importData = JSON.parse(result);
-
-        let newCells = [];
-
-        // Check if this is the new Litematica format (has "items" array)
-        if (importData.items && Array.isArray(importData.items)) {
-          // New Litematica format: {name: "...", items: [{id, count, cell}, ...]}
-          // Group items by cell
-          const cellMap = new Map<number, Item[]>();
-
-          importData.items.forEach(
-            (item: { cell: number; id: string; count: any }) => {
-              const cellIndex = item.cell ?? 0;
-              if (!cellMap.has(cellIndex)) {
-                cellMap.set(cellIndex, []);
-              }
-
-              // Find the item in catalogue by id
-              const catalogueItem = catalogueItems.find(
-                (i) => i.id === item.id
-              );
-              if (catalogueItem) {
-                // Create a copy with the quantity from the import
-                const itemWithQuantity = {
-                  ...catalogueItem,
-                  quantity: item.count,
-                };
-                cellMap.get(cellIndex)?.push(itemWithQuantity);
-              }
-            }
-          );
-
-          // Convert cell map to array of cells
-          // TODO: Use Array.from(cellMap, ([key, value]) => ...) instead
-          const maxCellIndex = Math.max(...cellMap.keys());
-          for (let i = 0; i <= maxCellIndex; i++) {
-            const cellItems = cellMap.get(i) || [];
-            const slots = Array(54).fill(null);
-
-            // Fill slots starting from slot 1 (slot 0 is reserved)
-            cellItems.forEach((item: unknown, index: number) => {
-              if (index + 1 < 54) {
-                slots[index + 1] = item;
-              }
-            });
-
-            newCells.push({
-              id: nextCellId + i,
-              slots: slots,
-            });
-          }
-        } else if (Array.isArray(importData)) {
-          // Old array format: [[itemId, itemId, ...], ...]
-          newCells = importData.map((cellData, index) => {
-            const slots = cellData.map((itemId: string | null) => {
-              if (itemId === null) return null;
-              // Find the item in catalogue by id
-              const item = catalogueItems.find((i) => i.id === itemId);
-              return item || null;
-            });
-
-            // Check if this is an old 50-slot layout
-            const isOldLayout = slots.length === 50;
-
-            if (isOldLayout) {
-              // Old layout: shift all items up by 1 to make room for reserved slot 0
-              const migratedSlots = [null, ...slots];
-              while (migratedSlots.length < 54) migratedSlots.push(null);
-              return {
-                id: nextCellId + index,
-                slots: migratedSlots,
-              };
-            } else {
-              // New layout or different size - ensure exactly 54 slots
-              while (slots.length < 54) slots.push(null);
-              if (slots.length > 54) slots.length = 54;
-              return {
-                id: nextCellId + index,
-                slots: slots,
-              };
-            }
-          });
-        } else {
-          alert(
-            "Invalid file format: Expected Litematica format or array of cells"
-          );
-          return;
-        }
-
-        setCells(newCells);
-        setNextCellId(nextCellId + newCells.length);
-
-        // Clear selection
-        setSelectedSlots([]);
-        setLastSelectedSlot(null);
-      } catch (error) {
-        if (error instanceof Error)
-          alert("Error parsing file: " + error.message);
+    try {
+      if (file.name.toLowerCase().endsWith(".json")) {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const found = new Set<string>();
+        extractItemIdsFromPayload(parsed, found);
+        setOwnedItemIds(found);
+        setImportedWorldName(file.name);
+      } else {
+        alert("Direct .sav binary parsing is not wired yet—export your save to JSON first or connect a GVAS/Oodle/zlib parser.");
       }
-    };
-    reader.readAsText(file);
-
-    // Reset the file input so the same file can be imported again
-    event.target.value = "";
+    } catch (err) {
+      alert("Failed to read world file: " + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      event.target.value = "";
+    }
   };
 
   // Import player statistics from JSON
-  const importStats = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const result = e.target?.result;
-        if (typeof result !== "string")
-          throw new Error("FileReader.result is not a string");
-        const stats = JSON.parse(result);
-        setPlayerStats(stats);
-        alert("Player statistics imported successfully!");
-      } catch (error) {
-        if (error instanceof Error)
-          alert("Error parsing stats file: " + error.message);
-      }
-    };
-    reader.readAsText(file);
-
-    // Reset the file input
-    event.target.value = "";
-  };
 
   // Slot selection handler
   const handleSlotClick = (
@@ -1446,30 +919,8 @@ export default function MinecraftItemBuilder() {
     e.stopPropagation(); // Stop event from bubbling to cell drop handlerz
     setDragOverSlot(null);
 
-    // Handle displayMode substitution
-    if (displayMode && draggedSlot) {
-      const targetCell = cells.find((c) => c.id === cellId);
-      if (targetCell == null) throw Error("targetCell not found");
+    
 
-      // Only allow substitution within the same cell
-      if (draggedSlot.cellId === cellId) {
-        const displaySlots = optimizeForRedstone(targetCell?.slots);
-        const targetItem = displaySlots[slotIndex];
-
-        // Check if dropping on an adjusted item
-        if (targetItem && targetItem.isAdjusted) {
-          // Pass display indices, not actual slot data
-          substituteAdjustedItem(cellId, slotIndex, draggedSlot.slotIndex);
-          setDraggedItem(null);
-          setDraggedSlot(null);
-          return;
-        }
-      }
-      // If not substituting, don't allow any other drops in displayMode
-      setDraggedItem(null);
-      setDraggedSlot(null);
-      return;
-    }
 
     saveToHistory(); // Save state before making changes
 
@@ -1508,10 +959,6 @@ export default function MinecraftItemBuilder() {
             if (cell.id === cellId) {
               const newSlots = [...cell.slots];
 
-              // Don't allow dropping in slot 0
-              if (slotIndex === 0) {
-                return cell;
-              }
 
               // Insert at the target position, shifting everything right
               // Shift items from the end backwards to make room
@@ -1523,8 +970,6 @@ export default function MinecraftItemBuilder() {
               // Place the new item at the target slot
               newSlots[slotIndex] = draggedItem.item;
 
-              // Ensure slot 0 is always null
-              newSlots[0] = null;
 
               return { ...cell, slots: newSlots };
             }
@@ -1628,7 +1073,7 @@ export default function MinecraftItemBuilder() {
                 // Step 5: Build final 54-slot array
                 // TODO: ...then finalItems.slice(0,54) if you think it might be too big
                 const finalSlots: (Item | null)[] = [null]; // Slot 0
-                for (let i = 0; i < 53; i++) {
+                for (let i = 0; i < 54; i++) {
                   finalSlots.push(finalItems[i] || null);
                 }
 
@@ -1660,7 +1105,7 @@ export default function MinecraftItemBuilder() {
 
                 // Step 4: Check if items will fit (53 usable slots)
                 const totalItems = compacted.length + itemsToMove.length;
-                if (totalItems > 53) {
+                if (totalItems > 54) {
                   // Won't fit - cancel operation
                   // Return original slots for this cell
                   return cell;
@@ -1676,7 +1121,7 @@ export default function MinecraftItemBuilder() {
                 // Pad with nulls
                 // TODO: Use finalSlots.concat(Array(Math.max(53 - finalSlots.length, 0)).fill(null))
                 //       Maybe even make a pad() function out of that?
-                while (finalSlots.length < 53) {
+                while (finalSlots.length < 54) {
                   finalSlots.push(null);
                 }
 
@@ -1698,7 +1143,7 @@ export default function MinecraftItemBuilder() {
                 .filter((slot) => slot !== null);
 
               // TODO: compacted.concat(Array(53 - compacted.length).fill(null))
-              while (compacted.length < 53) {
+              while (compacted.length < 54) {
                 compacted.push(null);
               }
 
@@ -1752,8 +1197,6 @@ export default function MinecraftItemBuilder() {
                 ...slotsWithoutSource.slice(targetIndex), // Add everything from target onwards
               ].slice(0, 54);
 
-              // Ensure slot 0 is null
-              finalSlots[0] = null;
 
               return { ...cell, slots: finalSlots };
             } else if (cell.id === draggedSlot.cellId) {
@@ -1829,12 +1272,12 @@ export default function MinecraftItemBuilder() {
 
         // Pad with nulls to maintain 53 usable slots
         // TODO: sorted.concat(Array(Math.max(53 - sorted.length, 0)).fill(null))
-        while (sorted.length < 53) {
+        while (sorted.length < 54) {
           sorted.push(null);
         }
 
         // Reconstruct with slot 0 as null
-        return { ...cell, slots: [null, ...sorted] };
+        return { ...cell, slots: sorted };
       })
     );
   };
@@ -2031,7 +1474,7 @@ export default function MinecraftItemBuilder() {
 
         // Pad with nulls to maintain 53 usable slots
         // TODO: sorted.concat(Array(Math.max(53 - sorted.length, 0)).fill(null))
-        while (sorted.length < 53) {
+        while (sorted.length < 54) {
           sorted.push(null);
         }
 
@@ -2141,7 +1584,7 @@ export default function MinecraftItemBuilder() {
 
         // Pad with nulls to maintain 53 usable slots
         // TODO: Use sorted.concat(Array(Math.max(53 - sorted.length, 0)).fill(null))
-        while (sorted.length < 53) {
+        while (sorted.length < 54) {
           sorted.push(null);
         }
 
@@ -2196,606 +1639,9 @@ export default function MinecraftItemBuilder() {
     }
   };
 
-  // Toggle display mode and reorder slots for visual consistency
-  const toggleDisplayMode = () => {
-    const newDisplayMode = !displayMode;
 
-    // Always reorder cells when toggling
-    setCells(
-      cells.map((cell): Cell => {
-        if (newDisplayMode) {
-          // Enabling displayMode: reorder to match optimized display
-          const optimizedSlots = optimizeForRedstone(cell.slots);
 
-          // Create new slots array that physically matches the optimized order
-          // but without the isAdjusted flags and adjusted quantities
-          const reorderedSlots = optimizedSlots.map((slot) => {
-            if (!slot) return null;
 
-            // Create clean copy without optimization metadata
-            // But PRESERVE isDuplicate, forceAdjusted, and userSubstituted flags
-            const cleanSlot: Slot = {
-              ...slot,
-            };
-            // TODO: Why even remove those props?
-            delete cleanSlot.quantity;
-            delete cleanSlot.isAdjusted;
-            delete cleanSlot.originalIndex;
-            // Keep isDuplicate, forceAdjusted, and userSubstituted flags if they exist
-
-            return cleanSlot;
-          });
-
-          return { ...cell, slots: reorderedSlots };
-        } else {
-          // Disabling displayMode: compact items (remove gaps)
-          const compactedSlots: (Slot | null)[] = [null]; // Slot 0 is always null
-
-          // Collect all non-null items
-          // TODO: Use filter()
-          for (let i = 1; i < cell.slots.length; i++) {
-            const slot = cell.slots[i];
-            if (slot != null) {
-              compactedSlots.push(slot);
-            }
-          }
-
-          // Fill remaining slots with null
-          // TODO: compactedSlots.concat(Array(Math.max(53 - compactedSlots.length, 0)).fill(null))
-          while (compactedSlots.length < 54) {
-            compactedSlots.push(null);
-          }
-
-          return { ...cell, slots: compactedSlots };
-        }
-      })
-    );
-
-    setDisplayMode(newDisplayMode);
-  };
-
-  // Substitute an adjusted item with another item in displayMode
-  // Works by modifying the RAW cell.slots and letting optimizeForRedstone run on next render
-  const substituteAdjustedItem = (
-    cellId: number,
-    targetDisplayIndex: number,
-    sourceDisplayIndex: number
-  ) => {
-    saveToHistory();
-
-    setCells(
-      cells.map((cell) => {
-        if (cell.id !== cellId) return cell;
-
-        // Step 1: Get display representation to identify which item user clicked
-        const displaySlots = optimizeForRedstone(cell.slots);
-        const targetDisplayItem = displaySlots[targetDisplayIndex];
-        const sourceDisplayItem = displaySlots[sourceDisplayIndex];
-
-        console.log("=== SUBSTITUTION ATTEMPT ===");
-        console.log(
-          "Target:",
-          targetDisplayItem?.id,
-          "isAdjusted:",
-          targetDisplayItem?.isAdjusted,
-          "stack_size:",
-          targetDisplayItem?.stack_size
-        );
-        console.log(
-          "Source:",
-          sourceDisplayItem?.id,
-          "isAdjusted:",
-          sourceDisplayItem?.isAdjusted,
-          "stack_size:",
-          sourceDisplayItem?.stack_size
-        );
-
-        // Verify target is adjusted
-        if (!targetDisplayItem || !targetDisplayItem.isAdjusted) {
-          console.log("REJECTED: Target not adjusted");
-          return cell;
-        }
-
-        if (sourceDisplayItem == null) {
-          console.log("REJECTED: Source doesn't exist");
-          return cell;
-        }
-
-        // Mark all currently adjusted items with forceAdjusted flag
-        // This prevents re-optimization after substitution
-        console.log("Marking adjusted items with forceAdjusted:");
-        // TODO: Use for-of with filter()
-        for (let i = 1; i < displaySlots.length; i++) {
-          const slot = displaySlots[i];
-          if (slot && slot.isAdjusted && slot.originalIndex >= 0) {
-            const origIdx = slot.originalIndex;
-            if (cell.slots[origIdx]) {
-              console.log(
-                "  Marking",
-                cell.slots[origIdx].id,
-                "at raw position",
-                origIdx,
-                "(display position",
-                i,
-                ")"
-              );
-              cell.slots[origIdx] = {
-                ...cell.slots[origIdx],
-                forceAdjusted: true,
-              };
-            }
-          }
-        }
-
-        // Step 2: Work with raw slots - make a copy
-        const newSlots = [...cell.slots];
-        console.log(
-          "Items with forceAdjusted in newSlots:",
-          newSlots
-            .filter((s, i) => i > 0 && s && s.forceAdjusted)
-            .map((s) => s?.id)
-        );
-
-        // Step 3: Build a precise mapping from display items to actual slots
-        // Track which actual indices we've already matched to handle duplicates
-        const usedIndices = new Set();
-
-        const findActualIndexForDisplay = (displayItem: OptimizedSlot) => {
-          // For items with originalIndex >= 0, use it directly
-          if (
-            displayItem.originalIndex !== undefined &&
-            displayItem.originalIndex >= 0
-          ) {
-            usedIndices.add(displayItem.originalIndex);
-            return displayItem.originalIndex;
-          }
-
-          // For duplicated items (originalIndex === -1 or undefined), match by ID
-          // Find all raw slots with matching ID that haven't been used yet
-          // TODO: Use entries() and find()
-          for (let i = 1; i < newSlots.length; i++) {
-            const slot = newSlots[i];
-            if (slot && slot.id === displayItem.id && !usedIndices.has(i)) {
-              usedIndices.add(i);
-              return i;
-            }
-          }
-
-          return -1;
-        };
-
-        const targetActualIndex = findActualIndexForDisplay(targetDisplayItem);
-        const sourceActualIndex = findActualIndexForDisplay(sourceDisplayItem);
-
-        console.log("Display → Actual mapping:");
-        console.log(
-          "  Target display index:",
-          targetDisplayIndex,
-          "→ actual index:",
-          targetActualIndex
-        );
-        console.log(
-          "  Source display index:",
-          sourceDisplayIndex,
-          "→ actual index:",
-          sourceActualIndex
-        );
-        console.log(
-          "  Target item in newSlots[" + targetActualIndex + "]:",
-          newSlots[targetActualIndex]?.id
-        );
-        console.log(
-          "  Source item in newSlots[" + sourceActualIndex + "]:",
-          newSlots[sourceActualIndex]?.id
-        );
-
-        if (targetActualIndex === -1) {
-          console.log("REJECTED: Target actual index not found");
-          return cell;
-        }
-
-        // Case 1: Source is also adjusted (duplication case)
-        if (sourceDisplayItem && sourceDisplayItem.isAdjusted) {
-          console.log("=== DUPLICATION CASE ===");
-          console.log(
-            "Source item:",
-            sourceDisplayItem.id,
-            "at display index",
-            sourceDisplayIndex,
-            "actual index",
-            sourceActualIndex
-          );
-          console.log(
-            "Target item:",
-            targetDisplayItem.id,
-            "at display index",
-            targetDisplayIndex,
-            "actual index",
-            targetActualIndex
-          );
-          console.log(
-            "Source isAdjusted:",
-            sourceDisplayItem.isAdjusted,
-            "quantity:",
-            sourceDisplayItem.quantity
-          );
-          console.log(
-            "Target isAdjusted:",
-            targetDisplayItem.isAdjusted,
-            "quantity:",
-            targetDisplayItem.quantity
-          );
-
-          // Special case: If source and target are the same item, compact them instead of duplicating
-          if (sourceDisplayItem.id === targetDisplayItem.id) {
-            console.log("SAME ITEM - Compacting");
-            // Combine all instances of this item into one
-            const itemId = sourceDisplayItem.id;
-            const stackSize = sourceDisplayItem.stack_size || 64;
-
-            // Count total instances and collect their positions
-            const positions = [];
-            // TODO: Use entries() filter() and map()
-            for (let i = 1; i < newSlots.length; i++) {
-              const slot = newSlots[i];
-              if (slot && slot.id === itemId) {
-                positions.push(i);
-              }
-            }
-
-            console.log(
-              "Found",
-              positions.length,
-              "instances of",
-              itemId,
-              "at positions:",
-              positions
-            );
-            console.log("Stack size:", stackSize);
-
-            // If stackable, consolidate into minimum number of stacks
-            if (stackSize > 1) {
-              const totalCount = positions.length; // Each instance is quantity 1 in raw slots
-              const fullStacks = Math.floor(totalCount / stackSize);
-              const remainder = totalCount % stackSize;
-
-              console.log(
-                "Consolidating into",
-                fullStacks,
-                "full stacks +",
-                remainder,
-                "remainder"
-              );
-
-              const firstSlot = newSlots[positions[0] ?? 0];
-              if (firstSlot == null)
-                throw Error(
-                  "This isn't supposed to be reached. This is a type guard to make the linter happy. At least until the code is reworked..."
-                );
-              // Create clean base item
-              const baseItem = {
-                ...firstSlot,
-              };
-              // TODO: Why delete those properties?
-              delete baseItem.quantity;
-              delete baseItem.isAdjusted;
-              delete baseItem.originalIndex;
-              delete baseItem.forceAdjusted;
-
-              // Remove all instances
-              // TODO: Use entries() filter() and map() into a new variable (or make newSlots not a const)
-              for (const position of positions.reverse()) {
-                newSlots.splice(position, 1);
-              }
-
-              // Add back consolidated stacks at the end
-              // TODO: Use concat() with Array(fullStacks).fill()
-              for (let i = 0; i < fullStacks; i++) {
-                newSlots.push({ ...baseItem, forceAdjusted: true });
-              }
-              if (remainder > 0) {
-                newSlots.push({ ...baseItem, forceAdjusted: true });
-              }
-
-              // Fill to maintain 54 slots
-              // TODO: Use finalSlots.concat(Array(Math.max(54 - finalSlots.length, 0)).fill(null))
-              while (newSlots.length < 54) {
-                newSlots.push(null);
-              }
-
-              console.log(
-                "After compaction, slot count:",
-                newSlots.filter((s) => s !== null).length
-              );
-            }
-            // If unstackable, keep as is (already marked with forceAdjusted)
-
-            return { ...cell, slots: newSlots };
-          }
-
-          // Normal duplication: different items
-          console.log("DIFFERENT ITEMS - Duplicating");
-          console.log(
-            "Before duplication - total items:",
-            newSlots.filter((s, i) => i > 0 && s !== null).length
-          );
-
-          // Create clean copies without optimization metadata
-          // TODO: Why are those props being removed?
-          const sourceSlot = newSlots[sourceActualIndex];
-          if (sourceSlot == null)
-            throw Error(
-              "This isn't supposed to be reached. This is a type guard to make the linter happy. At least until the code is reworked..."
-            );
-          const baseSource: Slot = {
-            ...sourceSlot,
-          };
-          delete baseSource.quantity;
-          delete baseSource.isAdjusted;
-          delete baseSource.originalIndex;
-          delete baseSource.forceAdjusted;
-          // Mark as forceAdjusted to keep it in adjusted group
-          baseSource.forceAdjusted = true;
-
-          const targetSlot = newSlots[targetActualIndex];
-          if (targetSlot == null)
-            throw Error(
-              "This isn't supposed to be reached. This is a type guard to make the linter happy. At least until the code is reworked..."
-            );
-          const baseTarget: Slot = {
-            ...targetSlot,
-          };
-          delete baseTarget.quantity;
-          delete baseTarget.isAdjusted;
-          delete baseTarget.originalIndex;
-          delete baseTarget.forceAdjusted; // Remove from adjusted group when moving back to cell
-
-          console.log(
-            "Base source (with forceAdjusted):",
-            baseSource.id,
-            baseSource.forceAdjusted
-          );
-          console.log(
-            "Base target (no forceAdjusted):",
-            baseTarget.id,
-            baseTarget.forceAdjusted
-          );
-
-          // Ensure source has forceAdjusted flag (in case it wasn't already marked)
-          if (!sourceSlot.forceAdjusted) {
-            newSlots[sourceActualIndex] = {
-              ...sourceSlot,
-              forceAdjusted: true,
-            };
-          }
-          // Replace target with a copy of source (creates duplicate at target position)
-          newSlots[targetActualIndex] = { ...baseSource };
-
-          console.log("After replacing target with source copy");
-          console.log(
-            "Items with forceAdjusted:",
-            newSlots.filter((s, i) => i > 0 && s !== null && s.forceAdjusted)
-              .length
-          );
-
-          // Find the first null slot BEFORE the adjusted items to place the displaced target
-          // We want it in the unadjusted section
-          let insertPosition = -1;
-          // TODO: Use findIndex()
-          for (let i = 1; i < newSlots.length; i++) {
-            if (newSlots[i] === null) {
-              insertPosition = i;
-              break;
-            }
-          }
-
-          console.log(
-            "Insert displaced target at first null position:",
-            insertPosition
-          );
-
-          // If we found a null position, place the displaced target there
-          if (insertPosition !== -1) {
-            newSlots[insertPosition] = baseTarget;
-          } else {
-            // No room - this shouldn't happen in normal use, but log it
-            console.warn("No room to place displaced target!");
-          }
-
-          console.log(
-            "After duplication - total items:",
-            newSlots.filter((s, i) => i > 0 && s !== null).length
-          );
-          console.log(
-            "Items with forceAdjusted:",
-            newSlots.filter((s, i) => i > 0 && s !== null && s.forceAdjusted)
-              .length
-          );
-        }
-        // Case 2: Source is unadjusted
-        else if (sourceActualIndex !== -1) {
-          console.log("=== CASE 2: Source is unadjusted ===");
-          // Check if target item appears multiple times (is a duplicate)
-          const targetId = targetDisplayItem.id;
-          const targetCount = newSlots.filter(
-            (s) => s && s.id === targetId
-          ).length;
-
-          console.log("Target count:", targetCount, "Target ID:", targetId);
-
-          if (targetCount > 1) {
-            console.log("Target is DUPLICATED - Case 2a");
-            // Target is duplicated
-            const targetStackSize = targetDisplayItem.stack_size || 64;
-            const sourceStackSize = sourceDisplayItem.stack_size || 64;
-
-            // Check if both are unstackables
-            if (targetStackSize === 1 && sourceStackSize === 1) {
-              // Replace ALL instances of target unstackable with source
-              const sourceSlot = newSlots[sourceActualIndex];
-              if (sourceSlot == null)
-                throw Error(
-                  "This isn't supposed to be reached. This is a type guard to make the linter happy. At least until the code is reworked..."
-                );
-              const baseSource: Slot = {
-                ...sourceSlot,
-              };
-              // TODO: Once again. What is the point of deleting those props?
-              delete baseSource.quantity;
-              delete baseSource.isAdjusted;
-              delete baseSource.originalIndex;
-
-              // Save one instance of the target to place back in cell
-              const targetSlot = newSlots[targetActualIndex];
-              if (targetSlot == null)
-                throw Error(
-                  "This isn't supposed to be reached. This is a type guard to make the linter happy. At least until the code is reworked..."
-                );
-              const baseTarget: Slot = { ...targetSlot };
-              delete baseTarget.quantity;
-              delete baseTarget.isAdjusted;
-              delete baseTarget.originalIndex;
-              delete baseTarget.forceAdjusted;
-              delete baseTarget.isDuplicate;
-
-              // Remove source FIRST (before replacement) to avoid confusion
-              newSlots.splice(sourceActualIndex, 1);
-              newSlots.push(null); // Add null at end to maintain 54 slots
-
-              // Now find and replace all instances of target (avoiding the source item we just removed)
-              // TODO: Use for-of with entries() and filter()
-              for (let i = 1; i < newSlots.length; i++) {
-                const slot = newSlots[i];
-                if (slot && slot.id === targetId) {
-                  // Preserve isDuplicate and forceAdjusted flags
-                  const wasDuplicate = slot.isDuplicate;
-                  const wasForceAdjusted = slot.forceAdjusted;
-                  newSlots[i] = { ...baseSource };
-                  if (wasDuplicate) {
-                    slot.isDuplicate = true;
-                  }
-                  if (wasForceAdjusted) {
-                    slot.forceAdjusted = true;
-                  }
-                }
-              }
-
-              // Place the displaced target in the first available null slot
-              // TODO: Use findIndex()
-              for (let i = 1; i < newSlots.length; i++) {
-                if (newSlots[i] === null) {
-                  newSlots[i] = baseTarget;
-                  break;
-                }
-              }
-            } else {
-              // Regular duplicate case - just replace the one we dropped onto
-              const sourceSlot = newSlots[sourceActualIndex];
-              if (sourceSlot == null)
-                throw Error(
-                  "This isn't supposed to be reached. This is a type guard to make the linter happy. At least until the code is reworked..."
-                );
-              // TODO: Stop deleting props for no reason
-              const baseSource: Slot = { ...sourceSlot };
-              delete baseSource.quantity;
-              delete baseSource.isAdjusted;
-              delete baseSource.originalIndex;
-
-              newSlots[targetActualIndex] = baseSource;
-
-              // Remove source by splicing to close the gap
-              newSlots.splice(sourceActualIndex, 1);
-              newSlots.push(null); // Add null at end to maintain 54 slots
-            }
-          } else {
-            console.log("Target is UNIQUE - Case 2b (swap)");
-            console.log("Target actual index:", targetActualIndex);
-            console.log("Source actual index:", sourceActualIndex);
-
-            // Target is unique - swap source and target positions directly
-
-            // Save both items
-            const targetSlot = newSlots[targetActualIndex];
-            if (targetSlot == null)
-              throw Error(
-                "This isn't supposed to be reached. This is a type guard to make the linter happy. At least until the code is reworked..."
-              );
-            const baseTarget: Slot = { ...targetSlot };
-            const targetQuantity = baseTarget.quantity; // Save target's quantity
-            // TODO: Stop deleting props
-            delete baseTarget.quantity;
-            delete baseTarget.isAdjusted;
-            delete baseTarget.originalIndex;
-
-            const sourceSlot = newSlots[sourceActualIndex];
-            if (sourceSlot == null)
-              throw Error(
-                "This isn't supposed to be reached. This is a type guard to make the linter happy. At least until the code is reworked..."
-              );
-            const baseSource: Slot = { ...sourceSlot };
-            delete baseSource.quantity;
-            delete baseSource.isAdjusted;
-            delete baseSource.originalIndex;
-
-            console.log(
-              "Base target:",
-              baseTarget.id,
-              "forceAdjusted:",
-              baseTarget.forceAdjusted,
-              "quantity:",
-              targetQuantity
-            );
-            console.log(
-              "Base source:",
-              baseSource.id,
-              "forceAdjusted:",
-              baseSource.forceAdjusted
-            );
-
-            // Source goes to target position and becomes adjusted (takes target's place in adjusted group)
-            // Mark as user-substituted to prevent re-optimization from changing it
-            baseSource.userSubstituted = true;
-            baseSource.forceAdjusted = true;
-            // Give source the same quantity that target had (if any)
-            if (targetQuantity && targetQuantity > 1) {
-              baseSource.quantity = targetQuantity;
-            }
-            // Target goes to source position in unadjusted section
-            // TODO: Don't delete props. Just change their values to null or false
-            delete baseTarget.forceAdjusted;
-            delete baseTarget.userSubstituted;
-
-            // Simple swap: source goes to target position, target goes to source position
-            newSlots[targetActualIndex] = baseSource;
-            newSlots[sourceActualIndex] = baseTarget;
-
-            console.log(
-              "After swap - position",
-              targetActualIndex,
-              ":",
-              newSlots[targetActualIndex].id,
-              "forceAdjusted:",
-              newSlots[targetActualIndex].forceAdjusted
-            );
-            console.log(
-              "After swap - position",
-              sourceActualIndex,
-              ":",
-              newSlots[sourceActualIndex].id,
-              "forceAdjusted:",
-              newSlots[sourceActualIndex].forceAdjusted
-            );
-            console.log(
-              "Total items with forceAdjusted:",
-              newSlots.filter((s, i) => i > 0 && s && s.forceAdjusted).length
-            );
-          }
-        }
-
-        return { ...cell, slots: newSlots };
-      })
-    );
-  };
 
   // Cell drag handlers
   function handleCellDragStart(
@@ -2912,65 +1758,7 @@ export default function MinecraftItemBuilder() {
     setDraggedCell(null);
   };
 
-  function handleMinStatSlider(e: React.MouseEvent<Element, MouseEvent>) {
-    e.preventDefault();
-    const container = e.currentTarget.parentElement;
-    if (container == null) throw Error("EventTarget has no parents");
-    const rect = container.getBoundingClientRect();
-    const handleMove = (moveEvent: { clientY: number }) => {
-      const y = moveEvent.clientY - rect.top;
-      // Container is 140px: 128px for 0-100 range + 12px NA block at bottom
-      const sliderHeight = 128;
-      const naBlockHeight = 12;
-      let value;
 
-      if (y > sliderHeight + naBlockHeight / 2) {
-        // In NA zone (bottom 12px block)
-        value = null;
-      } else if (y > sliderHeight - 2) {
-        // Snap zone near boundary between 0 and NA
-        value = 0;
-      } else {
-        // Normal 0-100 range (top 128px)
-        const rawValue = (1 - y / sliderHeight) * 100;
-        value = Math.max(0, Math.min(100, Math.round(rawValue)));
-      }
-
-      const maxVal = statsPercentRange[1];
-      if (value === null || value < maxVal) {
-        setStatsPercentRange([value, maxVal]);
-      }
-    };
-    const handleUp = () => {
-      document.removeEventListener("mousemove", handleMove);
-      document.removeEventListener("mouseup", handleUp);
-    };
-    handleMove(e);
-    document.addEventListener("mousemove", handleMove);
-    document.addEventListener("mouseup", handleUp);
-  }
-
-  function handleMaxStatSlider(e: React.MouseEvent<Element, MouseEvent>) {
-    e.preventDefault();
-    const container = e.currentTarget.parentElement;
-    if (container == null) throw Error("EventTarget has no parents");
-    const rect = container.getBoundingClientRect();
-
-    const handleMove = (moveEvent: { clientY: number }) => {
-      const y = Math.max(0, Math.min(128, moveEvent.clientY - rect.top));
-      const sliderHeight = 128;
-      const value = Math.round((1 - y / sliderHeight) * 100);
-      const minVal = statsPercentRange[0] === null ? 0 : statsPercentRange[0];
-      setStatsPercentRange([statsPercentRange[0], Math.max(value, minVal)]);
-    };
-    const handleUp = () => {
-      document.removeEventListener("mousemove", handleMove);
-      document.removeEventListener("mouseup", handleUp);
-    };
-    handleMove(e);
-    document.addEventListener("mousemove", handleMove);
-    document.addEventListener("mouseup", handleUp);
-  }
 
   return (
     <div className="flex h-screen bg-stone-800 text-stone-100">
@@ -3092,556 +1880,54 @@ export default function MinecraftItemBuilder() {
                   Undo
                 </button>
 
-                {/* Export Button */}
-                <button
-                  onClick={exportCells}
-                  className="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 rounded text-xs transition-colors whitespace-nowrap"
-                  title="Export cells to JSON"
-                >
-                  Export
-                </button>
-
-                {/* Import Button */}
                 <label
                   className="px-3 py-1.5 bg-green-700 hover:bg-green-600 rounded text-xs transition-colors whitespace-nowrap cursor-pointer"
-                  title="Import cells from JSON"
+                  title="Import Palworld world (.json or .sav) to filter owned materials"
                 >
-                  Import
+                  Import World
                   <input
                     type="file"
-                    accept=".json"
-                    onChange={importCells}
+                    accept=".sav,.json"
+                    onChange={handleWorldFileImport}
                     className="hidden"
                   />
                 </label>
+                {ownedItemIds !== null && (
+                  <button
+                    onClick={() => {
+                      setOwnedItemIds(null);
+                      setImportedWorldName(null);
+                    }}
+                    className="px-3 py-1.5 bg-stone-700 hover:bg-stone-600 rounded text-xs transition-colors whitespace-nowrap"
+                    title={importedWorldName ? `Filtered by ${importedWorldName} — click to show all items` : "Show all items"}
+                  >
+                    Show All ({ownedItemIds.size})
+                  </button>
+                )}
 
                 {/* Cell Counter */}
                 <div className="px-3 py-1.5 bg-stone-900 rounded text-xs text-stone-300 whitespace-nowrap">
                   Cells: {cells.length}
                 </div>
 
-                {/* Display Mode Toggle */}
-                <button
-                  onClick={toggleDisplayMode}
-                  className={`px-3 py-1.5 rounded transition-colors whitespace-nowrap text-xs ${
-                    displayMode
-                      ? "bg-red-600 text-white"
-                      : "bg-stone-800 text-stone-300 hover:bg-stone-700"
-                  }`}
-                  title={
-                    displayMode
-                      ? "Redstone Mode: Optimized for signal strength"
-                      : "Normal Mode"
-                  }
-                >
-                  {displayMode ? "Redstone Mode" : "Normal Mode"}
-                </button>
-              </div>
-
+                
+              </div>
               {/* Advanced Filters Panel */}
               {showColorPicker && (
-                <div className="mt-4 p-4 bg-stone-800 rounded overflow-visible">
-                  <div className="flex gap-6 overflow-visible">
-                    {/* Left side: Tag Filters */}
-                    <div className="flex flex-col gap-3 min-w-[200px] overflow-visible">
-                      <div className="text-sm font-semibold text-amber-400 mb-1">
-                        Tag Filters
-                      </div>
-
-                      {/* Category Filter */}
-                      <div className="relative z-50">
-                        <input
-                          type="text"
-                          placeholder="Category..."
-                          value={categoryFilter}
-                          onChange={(e) => setCategoryFilter(e.target.value)}
-                          onFocus={() => setShowCategorySuggestions(true)}
-                          onBlur={() =>
-                            setTimeout(
-                              () => setShowCategorySuggestions(false),
-                              200
-                            )
-                          }
-                          className="w-full px-3 py-1.5 bg-stone-700 border border-stone-600 rounded focus:outline-none focus:border-amber-600 text-sm"
-                        />
-                        {showCategorySuggestions &&
-                          !tagSuggestions.categories.some(
-                            (cat) =>
-                              cat.toLowerCase() === categoryFilter.toLowerCase()
-                          ) && (
-                            <div className="absolute z-50 w-full mt-1 bg-stone-700 border border-stone-600 rounded shadow-lg max-h-96 overflow-y-auto">
-                              {tagSuggestions.categories
-                                .filter(
-                                  (cat) =>
-                                    !categoryFilter ||
-                                    cat
-                                      .toLowerCase()
-                                      .includes(categoryFilter.toLowerCase())
-                                )
-                                .map((cat) => (
-                                  <div
-                                    key={cat}
-                                    onClick={() => {
-                                      setCategoryFilter(cat);
-                                      setShowCategorySuggestions(false);
-                                    }}
-                                    className="px-3 py-1.5 hover:bg-stone-600 cursor-pointer text-sm"
-                                  >
-                                    {cat}
-                                  </div>
-                                ))}
-                            </div>
-                          )}
-                      </div>
-
-                      {/* Group Filter */}
-                      <div className="relative z-40">
-                        <input
-                          type="text"
-                          placeholder="Group..."
-                          value={groupFilter}
-                          onChange={(e) => setGroupFilter(e.target.value)}
-                          onFocus={() => setShowGroupSuggestions(true)}
-                          onBlur={() =>
-                            setTimeout(
-                              () => setShowGroupSuggestions(false),
-                              200
-                            )
-                          }
-                          className="w-full px-3 py-1.5 bg-stone-700 border border-stone-600 rounded focus:outline-none focus:border-amber-600 text-sm"
-                        />
-                        {showGroupSuggestions &&
-                          !tagSuggestions.groups.some(
-                            (grp) =>
-                              grp.toLowerCase() === groupFilter.toLowerCase()
-                          ) && (
-                            <div className="absolute z-50 w-full mt-1 bg-stone-700 border border-stone-600 rounded shadow-lg max-h-96 overflow-y-auto">
-                              {tagSuggestions.groups
-                                .filter(
-                                  (grp) =>
-                                    !groupFilter ||
-                                    grp
-                                      .toLowerCase()
-                                      .includes(groupFilter.toLowerCase())
-                                )
-                                .map((grp) => (
-                                  <div
-                                    key={grp}
-                                    onClick={() => {
-                                      setGroupFilter(grp);
-                                      setShowGroupSuggestions(false);
-                                    }}
-                                    className="px-3 py-1.5 hover:bg-stone-600 cursor-pointer text-sm"
-                                  >
-                                    {grp}
-                                  </div>
-                                ))}
-                            </div>
-                          )}
-                      </div>
-
-                      {/* Material Filter */}
-                      <div className="relative z-30">
-                        <input
-                          type="text"
-                          placeholder="Material..."
-                          value={materialFilter}
-                          onChange={(e) => setMaterialFilter(e.target.value)}
-                          onFocus={() => setShowMaterialSuggestions(true)}
-                          onBlur={() =>
-                            setTimeout(
-                              () => setShowMaterialSuggestions(false),
-                              200
-                            )
-                          }
-                          className="w-full px-3 py-1.5 bg-stone-700 border border-stone-600 rounded focus:outline-none focus:border-amber-600 text-sm"
-                        />
-                        {showMaterialSuggestions &&
-                          !tagSuggestions.materials.some(
-                            (mat) =>
-                              mat.toLowerCase() === materialFilter.toLowerCase()
-                          ) && (
-                            <div className="absolute z-50 w-full mt-1 bg-stone-700 border border-stone-600 rounded shadow-lg max-h-96 overflow-y-auto">
-                              {tagSuggestions.materials
-                                .filter(
-                                  (mat) =>
-                                    !materialFilter ||
-                                    mat
-                                      .toLowerCase()
-                                      .includes(materialFilter.toLowerCase())
-                                )
-                                .map((mat) => (
-                                  <div
-                                    key={mat}
-                                    onClick={() => {
-                                      setMaterialFilter(mat);
-                                      setShowMaterialSuggestions(false);
-                                    }}
-                                    className="px-3 py-1.5 hover:bg-stone-600 cursor-pointer text-sm"
-                                  >
-                                    {mat}
-                                  </div>
-                                ))}
-                            </div>
-                          )}
-                      </div>
-                    </div>
-
-                    {/* Middle: Stack Size Filter */}
-                    <div className="mt-2">
-                      <div className="text-sm font-semibold text-amber-400 mb-1">
-                        Stack Size
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={stackSizeFilters[1]}
-                            onChange={(e) =>
-                              setStackSizeFilters({
-                                ...stackSizeFilters,
-                                1: e.target.checked,
-                              })
-                            }
-                            className="w-4 h-4 cursor-pointer accent-amber-500"
-                          />
-                          <span className="text-sm text-stone-300">
-                            Unstackable
-                          </span>
-                        </label>
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={stackSizeFilters[16]}
-                            onChange={(e) =>
-                              setStackSizeFilters({
-                                ...stackSizeFilters,
-                                16: e.target.checked,
-                              })
-                            }
-                            className="w-4 h-4 cursor-pointer accent-amber-500"
-                          />
-                          <span className="text-sm text-stone-300">
-                            16-stackable
-                          </span>
-                        </label>
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={stackSizeFilters[64]}
-                            onChange={(e) =>
-                              setStackSizeFilters({
-                                ...stackSizeFilters,
-                                64: e.target.checked,
-                              })
-                            }
-                            className="w-4 h-4 cursor-pointer accent-amber-500"
-                          />
-                          <span className="text-sm text-stone-300">
-                            64-stackable
-                          </span>
-                        </label>
-                      </div>
-                    </div>
-
-                    {/* Middle: Rarity Filter */}
-                    <div className="mt-2">
-                      <div className="text-sm font-semibold text-amber-400 mb-1">
-                        Rarity
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={rarityFilters["common"]}
-                            onChange={(e) =>
-                              setRarityFilters({
-                                ...rarityFilters,
-                                common: e.target.checked,
-                              })
-                            }
-                            className="w-4 h-4 cursor-pointer accent-amber-500"
-                          />
-                          <span className="text-sm text-stone-300">Common</span>
-                        </label>
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={rarityFilters["uncommon"]}
-                            onChange={(e) =>
-                              setRarityFilters({
-                                ...rarityFilters,
-                                uncommon: e.target.checked,
-                              })
-                            }
-                            className="w-4 h-4 cursor-pointer accent-amber-500"
-                          />
-                          <span className="text-sm text-stone-300">
-                            Uncommon
-                          </span>
-                        </label>
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={rarityFilters["rare"]}
-                            onChange={(e) =>
-                              setRarityFilters({
-                                ...rarityFilters,
-                                rare: e.target.checked,
-                              })
-                            }
-                            className="w-4 h-4 cursor-pointer accent-amber-500"
-                          />
-                          <span className="text-sm text-stone-300">Rare</span>
-                        </label>
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={rarityFilters["epic"]}
-                            onChange={(e) =>
-                              setRarityFilters({
-                                ...rarityFilters,
-                                epic: e.target.checked,
-                              })
-                            }
-                            className="w-4 h-4 cursor-pointer accent-amber-500"
-                          />
-                          <span className="text-sm text-stone-300">Epic</span>
-                        </label>
-                      </div>
-                    </div>
-
-                    {/* Stats Sorting */}
-                    <div className="mt-2">
-                      <div className="text-sm font-semibold text-amber-400 mb-1">
-                        Player Stats Sort
-                      </div>
-                      <div className="flex gap-4">
-                        {/* Radio buttons on the left */}
-                        <div className="flex flex-col gap-2">
-                          <label className="flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="file"
-                              accept=".json"
-                              onChange={importStats}
-                              className="hidden"
-                              id="stats-import"
-                            />
-                            <label
-                              htmlFor="stats-import"
-                              className="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 rounded text-xs transition-colors whitespace-nowrap cursor-pointer"
-                            >
-                              {playerStats ? "Stats Loaded ✓" : "Import Stats"}
-                            </label>
-                          </label>
-                          <label className="flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="radio"
-                              name="statsSort"
-                              checked={statsSortMode === "none"}
-                              onChange={() => setStatsSortMode("none")}
-                              className="w-4 h-4 cursor-pointer accent-amber-500"
-                            />
-                            <span className="text-sm text-stone-300">None</span>
-                          </label>
-                          <label className="flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="radio"
-                              name="statsSort"
-                              checked={statsSortMode === "used"}
-                              onChange={() => setStatsSortMode("used")}
-                              disabled={!playerStats}
-                              className="w-4 h-4 cursor-pointer accent-amber-500 disabled:opacity-50"
-                            />
-                            <span
-                              className={`text-sm ${
-                                playerStats
-                                  ? "text-stone-300"
-                                  : "text-stone-500"
-                              }`}
-                            >
-                              By Used
-                            </span>
-                          </label>
-                          <label className="flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="radio"
-                              name="statsSort"
-                              checked={statsSortMode === "crafted"}
-                              onChange={() => setStatsSortMode("crafted")}
-                              disabled={!playerStats}
-                              className="w-4 h-4 cursor-pointer accent-amber-500 disabled:opacity-50"
-                            />
-                            <span
-                              className={`text-sm ${
-                                playerStats
-                                  ? "text-stone-300"
-                                  : "text-stone-500"
-                              }`}
-                            >
-                              By Crafted
-                            </span>
-                          </label>
-                          <label className="flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="radio"
-                              name="statsSort"
-                              checked={statsSortMode === "acquired"}
-                              onChange={() => setStatsSortMode("acquired")}
-                              disabled={!playerStats}
-                              className="w-4 h-4 cursor-pointer accent-amber-500 disabled:opacity-50"
-                            />
-                            <span
-                              className={`text-sm ${
-                                playerStats
-                                  ? "text-stone-300"
-                                  : "text-stone-500"
-                              }`}
-                            >
-                              By Possession
-                            </span>
-                          </label>
-                        </div>
-
-                        {/* Stats Percentage Range Slider on the right */}
-                        {statsSortMode !== "none" && playerStats && (
-                          <div className="flex flex-col items-center gap-1">
-                            <div className="text-xs text-stone-400">
-                              Range %
-                            </div>
-                            <div
-                              className="relative flex items-center gap-1"
-                              style={{ height: "140px" }}
-                            >
-                              {/* Range indicator box */}
-                              <div
-                                className="absolute border border-amber-500 pointer-events-none"
-                                style={{
-                                  left: "-4px",
-                                  right: "-4px",
-                                  top: `${
-                                    ((1 - statsPercentRange[1] / 100) *
-                                      100 *
-                                      128) /
-                                    140
-                                  }px`,
-                                  bottom: `${
-                                    statsPercentRange[0] === null
-                                      ? 0
-                                      : (statsPercentRange[0] / 100) * 128 + 12
-                                  }px`,
-                                }}
-                              ></div>
-
-                              {/* Left handle for min value */}
-                              <div
-                                className="w-3 h-3 bg-amber-500 rounded-full cursor-ns-resize z-20 hover:bg-amber-400 transition-colors border-2 border-black"
-                                style={{
-                                  position: "absolute",
-                                  left: "-4px",
-                                  top: `${
-                                    statsPercentRange[0] === null
-                                      ? 134
-                                      : (1 - statsPercentRange[0] / 100) * 128
-                                  }px`,
-                                  transform: "translateY(-50%)",
-                                }}
-                                onMouseDown={handleMinStatSlider}
-                              ></div>
-
-                              {/* Slider track */}
-                              <div
-                                className="relative w-6 flex flex-col"
-                                style={{ height: "140px" }}
-                              >
-                                {/* 0-100 range (128px) */}
-                                <div
-                                  className="relative rounded-t overflow-hidden"
-                                  style={{ height: "128px" }}
-                                >
-                                  <div className="absolute inset-0 bg-gradient-to-b from-blue-600 to-blue-900"></div>
-                                </div>
-                                {/* NA block (12px) */}
-                                <div
-                                  className="relative rounded-b overflow-hidden bg-gray-700"
-                                  style={{ height: "12px" }}
-                                >
-                                  <div className="absolute inset-0 flex items-center justify-center">
-                                    <span className="text-[8px] font-bold text-gray-400">
-                                      NA
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* Right handle for max value */}
-                              <div
-                                className="w-3 h-3 bg-amber-500 rounded-full cursor-ns-resize z-20 hover:bg-amber-400 transition-colors border-2 border-black"
-                                style={{
-                                  position: "absolute",
-                                  right: "-4px",
-                                  top: `${
-                                    (1 - statsPercentRange[1] / 100) * 128
-                                  }px`,
-                                  transform: "translateY(-50%)",
-                                }}
-                                onMouseDown={handleMaxStatSlider}
-                              ></div>
-                            </div>
-                            <div className="text-xs text-stone-400 w-12 text-center">
-                              {statsPercentRange[0] === null
-                                ? "NA"
-                                : statsPercentRange[0]}
-                              -{statsPercentRange[1]}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <div className="mt-2">
-                      <div className="text-sm font-semibold text-amber-400 mb-1">
-                        Search Settings
-                      </div>
-                      <div className="flex gap-4">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={useRegex}
-                            onChange={(e) => setUseRegex(e.target.checked)}
-                            className="w-4 h-4 cursor-pointer accent-amber-500"
-                          />
-                          <span className="text-sm text-stone-300">
-                            Use regex for search
-                          </span>
-                        </label>
-                      </div>
-                    </div>
-                    {/* Right side: Color Picker */}
-                    <div className="flex-1 flex flex-col items-center">
-                      <div className="text-sm font-semibold text-amber-400 mb-2">
-                        Color Filter
-                      </div>
-                      <HueRangePicker
-                        hueRange={hueRange}
-                        satRange={satRange}
-                        lumRange={lumRange}
-                        onHueChange={setHueRange}
-                        onSatChange={setSatRange}
-                        onLumChange={setLumRange}
-                      />
-
-                      {/* Reset Color Filter Button */}
-                      <button
-                        onClick={() => {
-                          setHueRange([0, 360]);
-                          setSatRange([0, 100]);
-                          setLumRange([0, 100]);
-                        }}
-                        className="mt-2 px-3 py-1.5 bg-stone-700 hover:bg-stone-600 rounded text-xs transition-colors whitespace-nowrap"
-                      >
-                        Reset Color
-                      </button>
-                    </div>
+                <div className="mt-4 p-4 bg-stone-800 rounded">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="text-sm font-semibold text-amber-400">Palworld Categories</div>
+                    {Object.values(selectedCategories).some(Boolean) && (
+                      <button type="button" onClick={() => setSelectedCategories({})} className="px-2.5 py-1 bg-stone-700 hover:bg-stone-600 rounded text-xs text-stone-200">Clear All</button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                    {PALWORLD_CATEGORIES.map((c) => (
+                      <label key={c} className="flex items-center gap-2 px-2.5 py-1.5 bg-stone-900/70 hover:bg-stone-700/70 border border-stone-700 rounded cursor-pointer select-none">
+                        <input type="checkbox" checked={Boolean(selectedCategories[c])} onChange={(e) => setSelectedCategories((p) => ({ ...p, [c]: e.target.checked }))} className="w-4 h-4 cursor-pointer accent-amber-500" />
+                        <span className="text-sm text-stone-200">{c}</span>
+                      </label>
+                    ))}
                   </div>
                 </div>
               )}
@@ -3654,96 +1940,39 @@ export default function MinecraftItemBuilder() {
             >
               <div className="flex flex-wrap gap-6">
                 {cells.map((cell) => {
-                  const isDragOverThisCell = dragOverCell === cell.id;
-                  const displaySlots = displayMode
-                    ? optimizeForRedstone(cell.slots)
-                    : cell.slots;
-                  const signalStrength = displayMode
-                    ? calculateSignalStrength(displaySlots)
-                    : null;
+  const isDragOverThisCell = dragOverCell === cell.id;
+  const displaySlots = cell.slots;
 
-                  return (
-                    <div
-                      key={cell.id}
-                      className={`bg-stone-900 border-2 rounded-lg p-4 cell-container transition-all ${
-                        isDragOverThisCell
-                          ? "border-amber-500"
-                          : displayMode
-                          ? "border-red-700"
-                          : "border-stone-700"
-                      }`}
-                      draggable={false}
-                      onDragOver={(e) => handleCellDragOver(e, cell.id)}
-                      onDragLeave={(e) => handleCellDragLeave(e, cell.id)}
-                      onDrop={(e) => handleCellDrop(e, cell.id)}
-                    >
-                      <div
-                        className="flex justify-between items-center mb-3 min-w-max cell-drag-handle"
-                        draggable={!displayMode}
-                        onDragStart={(e) =>
-                          !displayMode && handleCellDragStart(e, cell.id)
-                        }
-                        onDragEnd={!displayMode ? handleCellDragEnd : undefined}
-                      >
-                        <div
-                          className={`flex items-center gap-2 ${
-                            displayMode
-                              ? "cursor-default"
-                              : "cursor-grab active:cursor-grabbing"
-                          }`}
-                        >
-                          <GripIcon />
-                          <span className="text-sm text-stone-400">
-                            {cell.slots.filter((s) => s !== null).length}/53
-                            {displayMode && (
-                              <span className="ml-2 text-red-400">
-                                SS: {signalStrength}
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                        {!displayMode && (
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                sortCellByColor(cell.id);
-                              }}
-                              className="text-amber-400 hover:text-amber-300 transition-colors"
-                              title="Sort by color similarity"
-                            >
-                              <ColorSortIcon />
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                sortCellByNamespace(cell.id);
-                              }}
-                              className="text-blue-400 hover:text-blue-300 transition-colors"
-                              title="Sort by namespace similarity (materials grouped, types in sequence)"
-                            >
-                              <NamespaceSortIcon />
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                sortCellByType(cell.id);
-                              }}
-                              className="text-purple-400 hover:text-purple-300 transition-colors"
-                              title="Sort by type similarity (types grouped, materials in sequence)"
-                            >
-                              <TypeSortIcon />
-                            </button>
-                            <button
-                              onClick={() => removeCell(cell.id)}
-                              className="text-red-400 hover:text-red-300 transition-colors"
-                              title="Remove cell"
-                            >
-                              <XIcon />
-                            </button>
-                          </div>
-                        )}
-                      </div>
+  return (
+    <div
+      key={cell.id}
+      className={`bg-stone-900 border-2 rounded-lg p-4 cell-container transition-all ${isDragOverThisCell ? "border-amber-500" : "border-stone-700"}`}
+      draggable={false}
+      onDragOver={(e) => handleCellDragOver(e, cell.id)}
+      onDragLeave={(e) => handleCellDragLeave(e, cell.id)}
+      onDrop={(e) => handleCellDrop(e, cell.id)}
+    >
+      <div
+        className="flex justify-between items-center mb-3 min-w-max cell-drag-handle"
+        draggable={true}
+        onDragStart={(e) => handleCellDragStart(e, cell.id)}
+        onDragEnd={handleCellDragEnd}
+      >
+        <div className="flex items-center gap-2 cursor-grab active:cursor-grabbing">
+          <GripIcon />
+          <span className="text-sm text-stone-400">
+            {cell.slots.filter((s) => s !== null).length}/54
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={(e) => { e.stopPropagation(); sortCellByColor(cell.id); }} className="text-amber-400 hover:text-amber-300 transition-colors" title="Sort by color similarity"><ColorSortIcon /></button>
+          <button onClick={(e) => { e.stopPropagation(); sortCellByNamespace(cell.id); }} className="text-blue-400 hover:text-blue-300 transition-colors" title="Sort by namespace similarity"><NamespaceSortIcon /></button>
+          <button onClick={(e) => { e.stopPropagation(); sortCellByType(cell.id); }} className="text-purple-400 hover:text-purple-300 transition-colors" title="Sort by type similarity"><TypeSortIcon /></button>
+          <button onClick={() => removeCell(cell.id)} className="text-red-400 hover:text-red-300 transition-colors" title="Remove cell"><XIcon /></button>
+        </div>
+      </div>
+
+
 
                       {/* 6x9 Grid (54 slots, first slot reserved) */}
                       <div
@@ -3757,9 +1986,7 @@ export default function MinecraftItemBuilder() {
                             (s) =>
                               s.cellId === cell.id && s.slotIndex === slotIndex
                           );
-                          const isReserved = slotIndex === 0; // First slot is reserved
-                          const quantity = slot?.quantity || 1;
-                          const isAdjusted = displayMode && slot?.isAdjusted;
+                          const isReserved = false;
 
                           return (
                             <div
@@ -3789,7 +2016,7 @@ export default function MinecraftItemBuilder() {
                                 handleItemDrop(e, cell.id, slotIndex)
                               }
                               onClick={(e) => {
-                                if (displayMode || isReserved) return;
+                                if (isReserved) return;
                                 e.stopPropagation();
                                 if (slot) {
                                   handleSlotClick(e, cell.id, slotIndex, slot);
@@ -3801,33 +2028,7 @@ export default function MinecraftItemBuilder() {
                               className={`w-12 h-12 border rounded flex items-center justify-center transition-colors relative group ${
                                 isReserved
                                   ? "bg-stone-900 border-stone-800 cursor-not-allowed opacity-50"
-                                  : displayMode
-                                  ? `${
-                                      isDragOver && isAdjusted
-                                        ? "bg-stone-800 border-amber-500"
-                                        : `bg-stone-700 ${
-                                            isAdjusted
-                                              ? "border-2 border-red-500 shadow-red-500/50 shadow-md"
-                                              : "border-stone-600"
-                                          }`
-                                    } ${
-                                      slot
-                                        ? "cursor-grab active:cursor-grabbing"
-                                        : ""
-                                    }`
-                                  : `${
-                                      isDragOver
-                                        ? "bg-stone-800 border-amber-500"
-                                        : `bg-stone-700 ${
-                                            isSelected
-                                              ? "border-2 border-blue-400 bg-blue-900 bg-opacity-30"
-                                              : "border-stone-600 hover:border-amber-600"
-                                          }`
-                                    } ${
-                                      slot
-                                        ? "cursor-grab active:cursor-grabbing"
-                                        : ""
-                                    }`
+                                  : `${isDragOver ? "bg-stone-800 border-amber-500" : isSelected ? "bg-stone-700 border-2 border-blue-400 bg-blue-900 bg-opacity-30" : "bg-stone-700 border-stone-600 hover:border-amber-600"} ${slot ? "cursor-grab active:cursor-grabbing" : ""}`
                               }`.trim()}
                               title={
                                 isReserved
@@ -3848,22 +2049,15 @@ export default function MinecraftItemBuilder() {
                                     alt={slot.name}
                                     className="w-10 h-10 pixelated pointer-events-none"
                                   />
-                                  {displayMode && quantity > 1 && (
-                                    <div className="absolute bottom-0 right-0 bg-stone-900 text-white text-xs px-1 rounded-tl pointer-events-none font-bold">
-                                      {quantity}
-                                    </div>
-                                  )}
-                                  {!displayMode && (
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        clearSlot(cell.id, slotIndex);
-                                      }}
-                                      className="absolute top-0 right-0 bg-red-600 text-white rounded-bl text-xs w-4 h-4 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10"
-                                    >
-                                      ×
-                                    </button>
-                                  )}
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      clearSlot(cell.id, slotIndex);
+                                    }}
+                                    className="absolute top-0 right-0 bg-red-600 text-white rounded-bl text-xs w-4 h-4 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10"
+                                  >
+                                    ×
+                                  </button>
                                 </>
                               ) : (
                                 <div className="text-stone-600 text-xs pointer-events-none">

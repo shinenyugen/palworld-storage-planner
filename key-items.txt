@@ -1,0 +1,641 @@
+﻿Tools
+Palpagos Islands Map
+The World Tree Map
+Breeding Calculator
+Pal Calculator
+Capture Rate
+Pal
+Alpha Pal
+Rampaging
+Tower
+Raid
+Humans
+Element Swap
+Weight Increase
+Mounts
+Glider
+Drop Rate
+Party Buffs
+Pal Stats
+Spoiler
+Work Suitability
+Kindling
+Watering
+Planting
+Generating Electricity
+Handiwork
+Gathering
+Lumbering
+Mining
+Medicine Production
+Cooling
+Transporting
+Farming
+SAN
+Skills
+Partner Skill
+Active Skills
+Passive Skills
+Skill Fruit
+Pal Surgery Table
+Inventory
+Weapon
+Sphere
+Sphere Module
+Armor
+Accessory
+Material
+Consumable
+Ammo
+Ingredient
+Key Items
+Schematic
+Chest filters
+Legendary
+Construction
+Production
+Storage
+Food
+Infrastructure
+Lighting
+Foundations
+Defenses
+Furniture
+Other
+Breeding Farm
+Pal Expedition Station
+Fishing Pond
+Arrogant Pal Critic
+Arrogant Gourmet
+Pal Merchant
+Black Marketeer
+Wandering Merchant
+Caravan Merchant
+Medal Merchant
+Bounty Merchant
+Arena Merchant
+Technology
+Loots
+Journals
+Tips
+Base
+Mission
+Dungeons
+Eggs
+Enemy Camp
+Fishing
+Salvage
+Incidents
+Ancient Ruin
+Mods Install
+EN English
+TW 繁體中文
+KO 한국어
+CN 简体中文
+JA Japanese
+ES Spanish
+DE Deutsch
+FR Français
+IT Italian
+PT Português
+RU Русский
+TH ภาษาไทย
+ID Indonesian
+PL Polish
+TR Turkish
+VI Vietnamese
+MX Spanish
+Lifmunk Effigy
+Lifmunk's Submachine Gun
+Lifmunk
+Ingot
+Stone
+Wood
+Paldium Fragment
+Direhowl's Saddled Harness
+Direhowl
+Leather
+Fiber
+Jormuntide Ignis Saddle
+Jormuntide Ignis
+Hexolite
+Flame Organ
+Eikthyrdeer Terra Saddle
+Eikthyrdeer Terra
+Horn
+Jolthog Cryst's Gloves
+Jolthog Cryst
+Cloth
+Ice Organ
+Dinossom Lux Saddle
+Dinossom Lux
+Mammorest Cryst Saddle
+Mammorest Cryst
+High Quality Pal Oil
+Relaxaurus Lux's Missile Launcher
+Relaxaurus Lux
+Refined Ingot
+Polymer
+Pyrin Noct Saddle
+Pyrin Noct
+Broncherry Aqua Saddle
+Broncherry Aqua
+Elphidran Aqua Saddle
+Elphidran Aqua
+Blazehowl Noct Saddle
+Blazehowl Noct
+Suzaku Aqua Saddle
+Suzaku Aqua
+Aquatic Pal Fluids
+Surfent Terra Saddle
+Surfent Terra
+Reptyro Cryst Saddle
+Reptyro Cryst
+Frostallion Noct Saddle
+Frostallion Noct
+Coralum Ingot
+Venom Gland
+Mossanda Lux's Grenade Launcher
+Mossanda Lux
+Wumpo Botan Saddle
+Wumpo Botan
+Beautiful Flower
+Kingpaca Cryst Saddle
+Kingpaca Cryst
+Wool
+Vanwyrm Cryst Saddle
+Vanwyrm Cryst
+Hangyu Cryst's Glove
+Hangyu Cryst
+Jormuntide Saddle
+Jormuntide
+Cryogenic Coolant
+Eikthyrdeer Saddle
+Eikthyrdeer
+Jolthog's Gloves
+Jolthog
+Electric Organ
+Foxparks' Harness
+Foxparks
+Rushoar Saddle
+Rushoar
+Tanzee's Assault Rifle
+Tanzee
+Pengullet Rocket Launcher
+Pengullet
+Wooden Board
+Melpaca Saddle
+Melpaca
+Dinossom Saddle
+Dinossom
+Mammorest Saddle
+Mammorest
+Univolt Saddle
+Univolt
+Grizzbolt's Minigun
+Grizzbolt
+Relaxaurus' Missile Launcher
+Relaxaurus
+Pyrin Saddle
+Pyrin
+Broncherry Saddle
+Broncherry
+Arsox Saddle
+Arsox
+Azurobe Saddle
+Azurobe
+Elphidran Saddle
+Elphidran
+Fenglope Saddle
+Fenglope
+Tocotoco's Gloves
+Tocotoco
+Galeclaw's Gloves
+Galeclaw
+Killamari's Gloves
+Killamari
+Celaray's Gloves
+Celaray
+Maraith Saddle
+Maraith
+Flopie's Necklace
+Flopie
+Blazehowl Saddle
+Blazehowl
+Suzaku Saddle
+Suzaku
+Surfent Saddle
+Surfent
+Dazzi's Necklace
+Dazzi
+Reptyro Saddle
+Reptyro
+Kitsun Saddle
+Kitsun
+Daedream's Necklace
+Daedream
+Frostallion Saddle
+Frostallion
+Faleris Saddle
+Faleris
+High Quality Cloth
+Blazamut Saddle
+Blazamut
+Reindrix Saddle
+Reindrix
+Shadowbeak Saddle
+Shadowbeak
+Corrosive Solvent
+Yakumo Saddle
+Yakumo
+Astegon Saddle
+Astegon
+Quivern Saddle
+Quivern
+Rayhound Saddle
+Rayhound
+Mossanda's Grenade Launcher
+Mossanda
+Wumpo Saddle
+Wumpo
+Nitewing Saddle
+Nitewing
+Jetragon's Missile Launcher
+Jetragon
+Soralite Ingot
+AI Core
+Helzephyr Saddle
+Helzephyr
+Kingpaca Saddle
+Kingpaca
+Paladius Saddle
+Paladius
+Pal Metal Ingot
+Beakon Saddle
+Beakon
+Ragnahawk Saddle
+Ragnahawk
+Necromus Saddle
+Necromus
+Sweepa Saddle
+Sweepa
+Gildane Saddle
+Gildane
+Nyafia's Shotgun
+Nyafia
+Dark Fragment
+Grintale Saddle
+Grintale
+Dazemu Saddle
+Dazemu
+Vanwyrm Saddle
+Vanwyrm
+Chillet Saddle
+Chillet
+Hangyu's Gloves
+Hangyu
+Hip Lantern
+Ancient Civilization Parts
+Small Feed Bag
+Average Feed Bag
+Large Feed Bag
+Huge Feed Bag
+Hardwood
+Carbon Fiber
+Giant Feed Bag
+Blazamut Ryu Saddle
+Blazamut Ryu
+Plasteel
+Helzephyr Lux Saddle
+Helzephyr Lux
+Quivern Botan Saddle
+Quivern Botan
+Chillet Ignis Saddle
+Chillet Ignis
+Mysterious Accessory Box
+Mystic Accessory Box
+Shroomer Saddle
+Shroomer
+Mushroom
+Shroomer Noct Saddle
+Shroomer Noct
+Mysterious Mushroom
+Selyne Saddle
+Selyne
+Meteorite Fragment
+Lockpicking Tool v1
+Copper Key
+Nail
+Xenogard Saddle
+Xenogard
+Lockpicking Tool v2
+Silver Key
+Lockpicking Tool v3
+Gold Key
+Small Pouch
+Medium Pouch
+Large Pouch
+High Quality Wooden Board
+Giant Pouch
+Chillet Bounty Token
+Sweepa Bounty Token
+Gumoss Bounty Token
+Dumud Bounty Token
+Penking Bounty Token
+Azurobe Bounty Token
+Grintale Bounty Token
+Nitewing Bounty Token
+Quivern Bounty Token
+Felbat Bounty Token
+Kingpaca Bounty Token
+Broncherry Bounty Token
+Katress Bounty Token
+Bushi Bounty Token
+Fenglope Bounty Token
+Petallia Bounty Token
+Beakon Bounty Token
+Warsect Bounty Token
+Broncherry Aqua Bounty Token
+Elphidran Bounty Token
+Relaxaurus Lux Bounty Token
+Univolt Bounty Token
+Elizabee Bounty Token
+Mossanda Lux Bounty Token
+Lunaris Bounty Token
+Verdash Bounty Token
+Wumpo Botan Bounty Token
+Mammorest Bounty Token
+Vaelet Bounty Token
+Sibelyx Bounty Token
+Menasting Bounty Token
+Suzaku Bounty Token
+Jormuntide Bounty Token
+Kingpaca Cryst Bounty Token
+Dinossom Lux Bounty Token
+Anubis Bounty Token
+Astegon Bounty Token
+Blazamut Bounty Token
+Lyleen Noct Bounty Token
+Menasting Terra Bounty Token
+Knocklem Bounty Token
+Splatterina Bounty Token
+Azurmane Bounty Token
+Kitsun Noct Bounty Token
+Fenglope Lux Bounty Token
+Celesdir Bounty Token
+Silvegis Bounty Token
+Faleris Aqua Bounty Token
+Jetragon Bounty Token
+Frostallion Bounty Token
+Twin Knights Bounty Token
+Xenolord Saddle
+Xenolord
+Starryon Saddle
+Starryon
+Silvegis Saddle
+Silvegis
+Celesdir Saddle
+Celesdir
+High Quality Recovery Meds
+Tarantriss Saddle
+Tarantriss
+Azurmane Saddle
+Azurmane
+Bastigor's Hammer
+Bastigor
+Kitsun Noct Saddle
+Kitsun Noct
+Fenglope Lux Saddle
+Fenglope Lux
+Faleris Aqua Saddle
+Faleris Aqua
+Smokie's Harness
+Chromite
+Foxparks Cryst's Harness
+Foxparks Cryst
+Dazzi Noct's Necklace
+Dazzi Noct
+Smokie Bounty Token
+Nitemary Bounty Token
+Starryon Bounty Token
+Prunelia Bounty Token
+Nyafia Bounty Token
+Gildane Bounty Token
+Omascul Bounty Token
+Tarantris Bounty Token
+Frostallion Noct Bounty Token
+Foxparks Cryst Bounty Token
+Dazzi Noct Bounty Token
+Cryolinx Terra Bounty Token
+Caprity Noct Bounty Token
+Loupmoon Cryst Bounty Token
+Ribbuny Botan Bounty Token
+Warsect Terra Bounty Token
+Implant: Serenity
+Serenity
+Implant: Infinite Stamina
+Infinite Stamina
+Implant: Runner
+Runner
+Implant: Burly Body
+Burly Body
+Implant: Artisan
+Artisan
+Implant: Musclehead
+Musclehead
+Enhanced Hip Lantern
+Whalaska Saddle
+Whalaska
+Ghangler Saddle
+Ghangler
+Herbil's Harness
+Herbil
+Polapup Saddle
+Polapup
+Braloha Saddle
+Braloha
+Palumba Saddle
+Palumba
+Neptilius Saddle
+Neptilius
+Killamari Primo's Gloves
+Killamari Primo
+Pengullet Lux's Rocket Launcher
+Pengullet Lux
+Celaray Lux's Gloves
+Celaray Lux
+Azurobe Cryst Saddle
+Azurobe Cryst
+Ghangler Ignis Saddle
+Ghangler Ignis
+Whalaska Ignis Saddle
+Whalaska Ignis
+Whalaska Bounty Token
+Whalaska Ignis Bounty Token
+Neptilius Bounty Token
+Dualith Saddle
+Dualith
+Dualith Noct Saddle
+Dualith Noct
+Solmora Saddle
+Solmora
+Solmora Lux Saddle
+Solmora Lux
+Implant: Vanguard
+Vanguard
+Implant: Stronghold Strategist
+Stronghold Strategist
+Implant: Motivational Leader
+Motivational Leader
+Implant: Noble
+Noble
+Implant: Ace Swimmer
+Ace Swimmer
+Tanzee Ignis's Assault Rifle
+Tanzee Ignis
+Hartalis Saddle
+Hartalis
+Starryon Primo Saddle
+Starryon Primo
+Aquatic Construction Kit
+Cement
+Dandilord's Petal
+Dandilord
+Silvance's Plume
+Silvance
+Modified Pal's Contaminated Core
+Extra Weapon Holster
+Lamball Effigy
+Pengullet Effigy
+Munchill Effigy
+Rooby Effigy
+Herbil Effigy
+Tanzee Effigy
+Depresso Effigy
+Cattiva Effigy
+Lunaris Effigy
+Relaxaurus Effigy
+Yakumo Effigy
+Eidrolon Saddle
+Eidrolon
+Eidrolon Ignis Saddle
+Eidrolon Ignis
+Paloxite Ingot
+Dynamoff Saddle
+Dynamoff
+Beakon Cryst Saddle
+Beakon Cryst
+Celesdir Noct Saddle
+Celesdir Noct
+Key Sphere of Envy
+Key Sphere of Pride
+Key Sphere of Greed
+Key Sphere of Sloth
+Key Sphere of Gluttony
+Key Sphere of Lust
+Key Sphere of Wrath
+Key Sphere of Original Sin
+Marine Echobone
+Silent Echobone
+Seafoam Echobone
+Tidewind Echobone
+Echoing Flute
+Mimog Effigy
+Extra Weapon Holster 2
+Tetroise Saddle
+Tetroise
+Tetroise Primo Saddle
+Tetroise Primo
+Moldron Saddle
+Moldron
+Moldron Cryst Saddle
+Moldron Cryst
+Univolt Cryst Saddle
+Univolt Cryst
+Rayhound Cryst Saddle
+Rayhound Cryst
+Aegidron Saddle
+Aegidron
+Bulldosu Saddle
+Bulldosu
+Polapup Terra Saddle
+Polapup Terra
+Roujay Saddle
+Roujay
+Shaolong Saddle
+Shaolong
+Ophydia Saddle
+Ophydia
+Pyrin Bounty Token
+Tetroise Bounty Token
+Reptyro Bounty Token
+Renjishi Bounty Token
+Moldron Cryst Bounty Token
+Dualith Bounty Token
+Mycora Bounty Token
+Celesdir Noct Bounty Token
+Pierdon Cryst Bounty Token
+Ophydia Bounty Token
+Flaracle Bounty Token
+Dynamoff Bounty Token
+Slowatt Bounty Token
+Snock Bounty Token
+Eidrolon Bounty Token
+Lyleen Bounty Token
+Grizzbolt Bounty Token
+Dualith Noct Bounty Token
+Blazehowl Bounty Token
+Arsox Bounty Token
+Foxcicle Bounty Token
+Wixen Bounty Token
+Tetroise Primo Bounty Token
+Wistella Bounty Token
+Prixter Lux Bounty Token
+Pierdon Bounty Token
+Moldron Bounty Token
+Needoll Bounty Token
+Aegidron Bounty Token
+Implant: Wellness Watcher
+Wellness Watcher
+Implant: Healing Coach
+Healing Coach
+Implant: Reload Master
+Reload Master
+Dragostrophe's Shotgun
+Dragostrophe
+Boltmane Saddle
+Boltmane
+en_text's Power Converter
+DarkMutant
+Digtoise's Headband
+Digtoise
+Implant: Mercy Hit
+Implant: Insomnia
+Implant: Philanthropist
+Implant: Impatient
+Implant: Fit as a Fiddle
+Implant: Eternal Engine
+Implant: Nimble
+Implant: Swift
+Implant: Dainty Eater
+Implant: Diet Lover
+Implant: Mastery of Fasting
+Implant: Positive Thinker
+Implant: Workaholic
+Implant: Heart of the Immovable King
+Implant: Brave
+Implant: Ferocious
+Implant: Demon God
+Implant: Hard Skin
+Implant: Diamond Body
+Implant: Serious
+Implant: Remarkable Craftsmanship
+Implant: Mine Foreman
+Implant: Logging Foreman
+Implant: Fine Furs
+Implant: Sleek Stroke
+Implant: Work Slave
+Smokie Cryst's Harness
+Smokie Cryst
+Faded Schematic
+Primitive Workbench
