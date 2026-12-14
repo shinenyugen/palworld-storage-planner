@@ -1911,7 +1911,8 @@ export default function MinecraftItemBuilder() {
                 </div>
 
                 
-              </div>
+
+              </div>
               {/* Advanced Filters Panel */}
               {showColorPicker && (
                 <div className="mt-4 p-4 bg-stone-800 rounded">
